@@ -88,11 +88,27 @@ local function ff2nes_swap(gamemeta)
 	end
 end
 
+local function lufia2snes_swap(gamemeta)
+	return function()
+		local encounterChanged, curTurnValue = update_prev('encounterStatus', gamemeta.encounter_memory())
+		local dummy, curLoadValue = update_prev('startup_status', gamemeta.startup_memory())
+		local curInEncounter = false
+		--log_console(curValue)
+		if curTurnValue == 0x00FF and encounterChanged and curLoadValue ~= 0x00FF then
+			memory.write_u8(0x11e8, 00, "WRAM")
+			curInEncounter = true
+		elseif curTurnValue == 01 and curLoadValue ~= 0x00FF then
+			curInEncounter = true
+		end
+		return (encounterChanged and curInEncounter), (gamemeta.frameDelay and gamemeta.frameDelay())
+	end
+end
+
 local gamedata = {
-	['Lufia_2_SNES']={ -- Lufia 2 SNES
-		func=encounter_swap,
-		inEncounter=function() return memory.read_u8(0x10EE, "WRAM") == 0x0004 end, --TODO: Fix swap on save load
-		allow_swap=function() return true end,
+	['Lufia2_SNES']={ -- Lufia 2 SNES
+		func=lufia2snes_swap,
+		encounter_memory=function() return memory.read_u8(0x11e8, "WRAM") end,
+		startup_memory=function() return memory.read_u8(0x0071, "WRAM") end,
 	},
 	['FF1_NES']={ -- Final Fantasy 1 NES
 		func=encounter_swap,
@@ -132,6 +148,11 @@ local gamedata = {
 		inEncounter=function() return memory.read_u16_le(0x000054, "WRAM") == 0xFF00 end,
 		allow_swap=function() return true end,
 	},
+	['ChronoTrigger_SNES']={ -- Chrono Trigger SNES
+		func=encounter_swap,
+		inEncounter=function() return memory.read_u8(0x001A9E, "WRAM") == 0xFF end,
+		allow_swap=function() return true end,
+	},
 	['FF7_PSX']={ -- Final Fantasy 7 PSX
 		func=encounter_swap,
 		inEncounter=function() return memory.read_u8(0x062FF9, "MainRAM") == 0x001 end,
@@ -150,8 +171,11 @@ local gamedata = {
 		allow_swap=function() return true end,
 		frameDelay=function() return 250 end,
 	},
-	
-
+	['Quest64_N64']={ -- Quest 64 N64
+		func=encounter_swap,
+		inEncounter=function() return memory.read_u16_be(0x08C592, "RDRAM") == 0x0205 end,
+		allow_swap=function() return true end,
+	},
 }
 
 local backupchecks = {
@@ -204,6 +228,15 @@ local function get_game_tag()
 	return nil
 end
 
+local function handle_PS2_game()
+	if gameinfo.getromhash then --if game is in the PS2 game list
+			--send swap to controller
+			client.pause()
+			return true
+	end
+	return nil
+end
+
 function plugin.on_game_load(data, settings)
 	prevdata = {}
 	debug_timer = 0
@@ -238,6 +271,9 @@ function plugin.on_game_load(data, settings)
 	if tag ~= nil then 
 		log_console('Encounter Shuffler: recognized as ' .. string.format(tag))
 	elseif tag == nil or tag == NO_MATCH then
+		if handle_PS2_game() then
+			return
+		end
 		if settings.SuppressLog ~= true then
 			log_console(string.format('Encounter Shuffler: unrecognized - do you have encounter-shuffler-hashes.dat? %s (%s)',
 			gameinfo.getromname(), gameinfo.getromhash())) end
@@ -282,6 +318,10 @@ function plugin.on_frame(data, settings)
 		-- A function like this should be generalizable for other games in the future to make exceptions 
 		-- so that users can turn off specific swap conditions
 		-- laid out by a DisableExtraSwaps function
+
+		-- If we have a non-bizhawk game
+			--client.pause()
+			--send swap signal to controller (create file?)
 
 		-- AND NOW WE SWAP
 		local schedule_swap, delay = shouldSwap(prevdata)
